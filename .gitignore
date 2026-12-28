@@ -1,0 +1,13 @@
+# Katalogi budowania
+cmake-build-*/
+build/
+
+# Ustawienia CLiona
+.idea/
+
+# Log symulacji
+symulacja.log
+
+# Prywatne notatki
+docs/PLAN_*.md
+docs/PROGRESS.md
