@@ -8,4 +8,7 @@ add_compile_options(-Wall -Wextra)
 # Wszystkie programy w katalogu builda (wymaga tego execl("./...") i ftok("."))
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-add_executable(wypozyczalnia src/wypozyczalnia.cpp)
+# Każda rola to osobny program
+foreach(prog wypozyczalnia kierownik rezerwacja kasa pracownik generator klient)
+    add_executable(${prog} src/${prog}.cpp)
+endforeach()
