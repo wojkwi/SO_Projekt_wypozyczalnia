@@ -2,9 +2,6 @@
 
 Autor: Wojciech Kwinta (158187) · Systemy Operacyjne, PK WIiM, 2026/27
 
-Dokument opisuje **ustalony projekt** symulacji. Każdy krok implementacji ma być z nim zgodny.
-Zmiana architektury = najpierw zmiana tego pliku.
-
 ---
 
 ## 1. Założenia ogólne
@@ -68,6 +65,7 @@ struct Auto {
 struct Wypozyczalnia {
     // parametry (wpisuje program startowy)
     int limit_klasy[LICZBA_KLAS];     // K1..K6
+    int liczba_klientow, max_klientow; // -n, -m (czyta generator)
     int ms_na_godzine;                // skala czasu
     long start_ns;                    // początek symulacji (CLOCK_MONOTONIC)
     // PID-y procesów (do wysyłania sygnałów)
@@ -159,7 +157,7 @@ Sygnał, który przyjdzie **tuż przed** zaśnięciem procesu, nie przerwie snu 
 
 Sygnały 1 i 2 można też wysłać ręcznie: `kill -USR1 <pid pracownika>` (PID-y wypisuje program startowy).
 
-Polecenia kierownika (stdin): `1 <nr 1-5>`, `2`, `3`, `s` (stan floty), `q` (to samo co `3`). Błędne polecenie → komunikat. Dzięki czytaniu z stdin testy można skryptować: `(sleep 3; echo "1 2"; sleep 3; echo 3) | ./wypozyczalnia ...`.
+Polecenia kierownika (stdin): `1 <nr 1-5>`, `2`, `3`. Błędne polecenie → komunikat. Dzięki czytaniu z stdin testy można skryptować: `(sleep 3; echo "1 2"; sleep 3; echo 3) | ./wypozyczalnia ...`.
 
 ## 7. Czas symulacji
 
@@ -204,8 +202,7 @@ dołącz IPC; wypisz listę poleceń
 pętla: read(stdin)                              // śpi do wpisania linii
     "1 n" (n = 1..5) → kill(pid_pracownik[n], SIGUSR1)
     "2"              → kill(pid_rezerwacja, SIGUSR2)
-    "3", "q"         → zakoncz_najem()
-    "s"              → pod SEM_SHM skopiuj flotę, potem wypisz stan
+    "3"              → zakoncz_najem()
     inne             → komunikat o błędnym poleceniu
     EOF              → exit(0)                  // symulacja trwa dalej
 ```
@@ -288,7 +285,7 @@ ROZLICZ w kasie; exit(0)
 
 ## 9. Parametry użytkownika i walidacja
 
-Uruchomienie: `./wypozyczalnia [-n klienci] [-m max_rownoczesnie] [-t ms_na_godzine] [-k K1,K2,K3,K4,K5,K6] [-s ziarno]`
+Uruchomienie: `./wypozyczalnia [-n klienci] [-m max_rownoczesnie] [-t ms_na_godzine] [-k K1,K2,K3,K4,K5,K6]`
 
 | Opcja | Znaczenie | Domyślnie | Dozwolone |
 |---|---|---|---|
@@ -296,8 +293,8 @@ Uruchomienie: `./wypozyczalnia [-n klienci] [-m max_rownoczesnie] [-t ms_na_godz
 | `-m` | maks. liczba jednocześnie działających klientów | 50 | 1 – min(200, wolne procesy użytkownika − 9) |
 | `-t` | ms rzeczywiste na 1 h symulacji | 1000 | 50 – 60000 |
 | `-k` | limity aut w klasach A,B,C,D,SUV,VAN | 15,15,10,10,8,4 | każda 0 – 25 (5 punktów × maks. 5) |
-| `-s` | ziarno losowania (powtarzalne testy) | time() | ≥ 0 |
 
+- Losowanie: każdy proces, który losuje, robi raz `srand(time(NULL) ^ getpid())` – PID sprawia, że klienci uruchomieni w tej samej sekundzie dostają różne liczby.
 - Parsowanie przez `getopt()` + `strtol()` ze sprawdzeniem `endptr` i `errno == ERANGE` (odrzuca „abc”, „12x”, za duże liczby).
 - Limit procesów: `getrlimit(RLIMIT_NPROC)` – od limitu odejmujemy procesy i wątki, które użytkownik już ma uruchomione (`popen("ps -L -U <uid> -o pid=")`, liczymy linie), i 9 procesów stałych (7 serwerów, generator, kierownik). Jeśli `-m` się nie mieści, komunikat i `exit(1)`. Górna granica 200 wynika też z pojemności `Q_ZADANIA` (domyślne `msgmnb` = 16 KB / rozmiar `Zadanie`).
 - Błędne polecenie kierownika z klawiatury (np. `1 7`, `x`) → komunikat, program działa dalej.
