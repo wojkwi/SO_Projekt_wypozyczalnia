@@ -76,3 +76,51 @@ struct Wypozyczalnia {
     long utarg;
     long kaucje;  // suma zablokowanych kaucji; na końcu musi być 0
 };
+
+// Typy żądań klienta; KONIEC wysyła program startowy, żeby zakończyć serwery
+enum TypZadania { REZERWUJ, ANULUJ, GDZIE_ZWROT, WYPOZYCZ, ZWROC, ZAPLAC, ROZLICZ, KONIEC };
+
+// Wynik żądania w odpowiedzi obsługi
+enum Status { OK, BRAK, PROPOZYCJA, ZAMKNIETE, ODMOWA_WYMOGI, REZ_WYLACZONE, KONIEC_NAJMU };
+
+// Opcje wynajmu; to bity, więc można je łączyć w jednym polu
+enum Opcja { UBEZPIECZENIE = 1, LIMIT_KM = 2, DODATKOWY_KIEROWCA = 4 };
+
+// Żądanie: klient -> obsługa
+struct Zadanie {
+    // adresat: 1-5 = pracownik W1-W5, MT_REZERWACJA albo MT_KASA
+    long mtype;
+    // rodzaj żądania (TypZadania) i PID klienta, do którego wróci odpowiedź
+    int typ;
+    pid_t nadawca;
+    // czego dotyczy wynajem (klasa: zamówiona, a do kasy klasa_ceny)
+    int punkt;
+    int klasa;
+    int osoby;
+    int godziny;
+    int auto_id;
+    // dane kierowcy do weryfikacji
+    int wiek;
+    int staz_mies;
+    int dokumenty;
+    int karta;
+    // wybrane opcje (suma bitów z Opcja)
+    int opcje;
+    // stan auta przy zwrocie
+    int pelny_bak;
+    int uszkodzenie;
+};
+
+// Odpowiedź: obsługa -> klient
+struct Odpowiedz {
+    // adresat: PID klienta
+    long mtype;
+    // wynik żądania (Status)
+    int status;
+    // przydzielone auto, punkt i kwota
+    int auto_id;
+    int punkt;
+    int kwota;
+    // klasa do rozliczenia: przy rezerwacji zamówiona, inaczej wydana
+    int klasa_ceny;
+};
