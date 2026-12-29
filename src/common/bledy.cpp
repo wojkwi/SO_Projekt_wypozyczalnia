@@ -8,3 +8,8 @@ void blad_krytyczny(const char* gdzie) {
     perror(gdzie);
     exit(EXIT_FAILURE);
 }
+
+// Wypisuje, co się nie udało i dlaczego (errno), ale program działa dalej.
+void blad_ostrzezenie(const char* gdzie) {
+    perror(gdzie);
+}
