@@ -3,12 +3,15 @@
 #include <cerrno>
 #include <cstdio>
 #include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
 
 int g_shmid = -1;
 Wypozyczalnia* g_shm = nullptr;
 int g_semid = -1;
+int g_q_zadania = -1;
+int g_q_odpowiedzi = -1;
 
 // Argument semctl(); w Linuksie trzeba go zdefiniować samemu
 union semun {
@@ -27,7 +30,7 @@ static void blad_tworzenia(const char* gdzie, char opcja, key_t klucz) {
     blad_krytyczny(gdzie);
 }
 
-// Tworzy i dołącza pamięć dzieloną, potem tworzy semafory i ustawia ich wartości.
+// Tworzy i dołącza pamięć dzieloną, tworzy semafory z wartościami początkowymi i dwie kolejki.
 // IPC_EXCL: błąd zamiast cichego użycia struktur z innego uruchomienia.
 void ipc_utworz() {
     // pamięć dzielona
@@ -53,9 +56,21 @@ void ipc_utworz() {
         arg.val = wartosci[nr];
         if (semctl(g_semid, nr, SETVAL, arg) == -1) blad_krytyczny("semctl SETVAL");
     }
+
+    // Dwie kolejki: przy jednej, zapchanej żądaniami, serwery nie mogłyby odpowiedzieć (zakleszczenie).
+    // 'Q' w blad_tworzenia to opcja ipcrm, a nie znak klucza.
+    klucz = ftok(".", KLUCZ_ZADANIA);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_q_zadania = msgget(klucz, IPC_CREAT | IPC_EXCL | 0600);
+    if (g_q_zadania == -1) blad_tworzenia("msgget", 'Q', klucz);
+
+    klucz = ftok(".", KLUCZ_ODPOWIEDZI);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_q_odpowiedzi = msgget(klucz, IPC_CREAT | IPC_EXCL | 0600);
+    if (g_q_odpowiedzi == -1) blad_tworzenia("msgget", 'Q', klucz);
 }
 
-// Odłącza i usuwa pamięć dzieloną, potem usuwa semafory.
+// Odłącza i usuwa pamięć dzieloną, potem usuwa semafory i obie kolejki.
 // Błędy to tylko ostrzeżenia, żeby dokończyć sprzątanie.
 void ipc_usun() {
     if (g_shm != nullptr) {
@@ -69,5 +84,13 @@ void ipc_usun() {
     if (g_semid != -1) {
         if (semctl(g_semid, 0, IPC_RMID) == -1) blad_ostrzezenie("semctl IPC_RMID");
         g_semid = -1;
+    }
+    if (g_q_zadania != -1) {
+        if (msgctl(g_q_zadania, IPC_RMID, nullptr) == -1) blad_ostrzezenie("msgctl IPC_RMID");
+        g_q_zadania = -1;
+    }
+    if (g_q_odpowiedzi != -1) {
+        if (msgctl(g_q_odpowiedzi, IPC_RMID, nullptr) == -1) blad_ostrzezenie("msgctl IPC_RMID");
+        g_q_odpowiedzi = -1;
     }
 }
