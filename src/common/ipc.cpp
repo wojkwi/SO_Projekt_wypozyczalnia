@@ -3,33 +3,60 @@
 #include <cerrno>
 #include <cstdio>
 #include <sys/ipc.h>
+#include <sys/sem.h>
 #include <sys/shm.h>
 
 int g_shmid = -1;
 Wypozyczalnia* g_shm = nullptr;
+int g_semid = -1;
 
-// Tworzy segment pamięci dzielonej i dołącza go do procesu.
+// Argument semctl(); w Linuksie trzeba go zdefiniować samemu
+union semun {
+    int val;
+    struct semid_ds* buf;
+    unsigned short* array;
+};
+
+// Kończy program po nieudanym tworzeniu; gdy struktura już istnieje, podpowiada, jak ją usunąć.
+static void blad_tworzenia(const char* gdzie, char opcja, key_t klucz) {
+    if (errno == EEXIST) {
+        fprintf(stderr, "Program już działa albo została stara struktura IPC, usuń ją: ipcrm -%c 0x%x\n",
+                opcja, (unsigned)klucz);
+        errno = EEXIST;  // fprintf może zmienić errno
+    }
+    blad_krytyczny(gdzie);
+}
+
+// Tworzy i dołącza pamięć dzieloną, potem tworzy semafory i ustawia ich wartości.
+// IPC_EXCL: błąd zamiast cichego użycia struktur z innego uruchomienia.
 void ipc_utworz() {
+    // pamięć dzielona
     key_t klucz = ftok(".", KLUCZ_SHM);
     if (klucz == -1) blad_krytyczny("ftok");
-
-    // IPC_EXCL: błąd zamiast cichego użycia segmentu z innego uruchomienia
     g_shmid = shmget(klucz, sizeof(Wypozyczalnia), IPC_CREAT | IPC_EXCL | 0600);
-    if (g_shmid == -1) {
-        if (errno == EEXIST) {
-            fprintf(stderr, "Program już działa albo został stary segment, usuń go: ipcrm -M 0x%x\n",
-                    (unsigned)klucz);
-            errno = EEXIST;  // fprintf może zmienić errno
-        }
-        blad_krytyczny("shmget");
-    }
+    if (g_shmid == -1) blad_tworzenia("shmget", 'M', klucz);
 
     void* adres = shmat(g_shmid, nullptr, 0);
     if (adres == (void*)-1) blad_krytyczny("shmat");
     g_shm = (Wypozyczalnia*)adres;
+
+    // semafory
+    klucz = ftok(".", KLUCZ_SEM);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_semid = semget(klucz, LICZBA_SEM, IPC_CREAT | IPC_EXCL | 0600);
+    if (g_semid == -1) blad_tworzenia("semget", 'S', klucz);
+
+    // SEM_SHM i SEM_LOG to wolne mutexy (1), a SEM_GOTOWI liczy gotowe serwery od 0
+    const int wartosci[LICZBA_SEM] = {1, 1, 0};
+    for (int nr = 0; nr < LICZBA_SEM; nr++) {
+        semun arg;
+        arg.val = wartosci[nr];
+        if (semctl(g_semid, nr, SETVAL, arg) == -1) blad_krytyczny("semctl SETVAL");
+    }
 }
 
-// Odłącza i usuwa segment; błędy to tylko ostrzeżenia, żeby dokończyć sprzątanie.
+// Odłącza i usuwa pamięć dzieloną, potem usuwa semafory.
+// Błędy to tylko ostrzeżenia, żeby dokończyć sprzątanie.
 void ipc_usun() {
     if (g_shm != nullptr) {
         if (shmdt(g_shm) == -1) blad_ostrzezenie("shmdt");
@@ -38,5 +65,9 @@ void ipc_usun() {
     if (g_shmid != -1) {
         if (shmctl(g_shmid, IPC_RMID, nullptr) == -1) blad_ostrzezenie("shmctl IPC_RMID");
         g_shmid = -1;
+    }
+    if (g_semid != -1) {
+        if (semctl(g_semid, 0, IPC_RMID) == -1) blad_ostrzezenie("semctl IPC_RMID");
+        g_semid = -1;
     }
 }
