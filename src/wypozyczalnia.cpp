@@ -1,5 +1,4 @@
 // Program startowy: docelowo tworzy IPC, uruchamia procesy i sprząta po nich.
-#include <cstdio>  // TYMCZASOWE
 #include <cstdlib>
 #include "bledy.h"
 #include "ipc.h"
@@ -10,7 +9,5 @@ int main() {
     if (atexit(ipc_usun) != 0) blad_krytyczny("atexit");
     ipc_utworz();
 
-    fprintf(stderr, "Enter konczy program\n");  // TYMCZASOWE (do 1.4d)
-    getchar();                                  // TYMCZASOWE (do 1.4d)
     return 0;
 }

@@ -1,4 +1,4 @@
-// Tworzenie i usuwanie struktur IPC.
+// Tworzenie, dołączanie, odłączanie i usuwanie struktur IPC.
 #pragma once
 
 #include "wspolne.h"
@@ -11,6 +11,12 @@ extern int g_q_odpowiedzi;    // id kolejki odpowiedzi obsługa -> klient (-1 = 
 
 // Tworzy pamięć dzieloną, semafory i kolejki (tylko program startowy).
 void ipc_utworz();
+
+// Podłącza proces do istniejących struktur IPC (wszystkie programy poza startowym).
+void ipc_dolacz();
+
+// Odłącza pamięć dzieloną od procesu, ale jej nie usuwa.
+void ipc_odlacz();
 
 // Usuwa pamięć dzieloną, semafory i kolejki (tylko program startowy); można ją wywołać kilka razy.
 void ipc_usun();

@@ -70,13 +70,55 @@ void ipc_utworz() {
     if (g_q_odpowiedzi == -1) blad_tworzenia("msgget", 'Q', klucz);
 }
 
-// Odłącza i usuwa pamięć dzieloną, potem usuwa semafory i obie kolejki.
-// Błędy to tylko ostrzeżenia, żeby dokończyć sprzątanie.
-void ipc_usun() {
+// Znajduje istniejące struktury IPC po tych samych kluczach i dołącza pamięć dzieloną.
+// Bez IPC_CREAT: gdy struktur nie ma, ma być błąd, a nie nowe, puste struktury.
+void ipc_dolacz() {
+    // pamięć dzielona
+    key_t klucz = ftok(".", KLUCZ_SHM);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_shmid = shmget(klucz, sizeof(Wypozyczalnia), 0600);
+    if (g_shmid == -1) {
+        if (errno == ENOENT) {
+            fprintf(stderr, "Brak struktur IPC, najpierw uruchom ./wypozyczalnia w tym samym katalogu\n");
+            errno = ENOENT;  // fprintf może zmienić errno
+        }
+        blad_krytyczny("shmget");
+    }
+
+    void* adres = shmat(g_shmid, nullptr, 0);
+    if (adres == (void*)-1) blad_krytyczny("shmat");
+    g_shm = (Wypozyczalnia*)adres;
+
+    // semafory
+    klucz = ftok(".", KLUCZ_SEM);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_semid = semget(klucz, LICZBA_SEM, 0600);
+    if (g_semid == -1) blad_krytyczny("semget");
+
+    // kolejki
+    klucz = ftok(".", KLUCZ_ZADANIA);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_q_zadania = msgget(klucz, 0600);
+    if (g_q_zadania == -1) blad_krytyczny("msgget");
+
+    klucz = ftok(".", KLUCZ_ODPOWIEDZI);
+    if (klucz == -1) blad_krytyczny("ftok");
+    g_q_odpowiedzi = msgget(klucz, 0600);
+    if (g_q_odpowiedzi == -1) blad_krytyczny("msgget");
+}
+
+// Odłącza pamięć dzieloną od procesu; segment dalej istnieje w systemie.
+void ipc_odlacz() {
     if (g_shm != nullptr) {
         if (shmdt(g_shm) == -1) blad_ostrzezenie("shmdt");
         g_shm = nullptr;
     }
+}
+
+// Odłącza i usuwa pamięć dzieloną, potem usuwa semafory i obie kolejki.
+// Błędy to tylko ostrzeżenia, żeby dokończyć sprzątanie.
+void ipc_usun() {
+    ipc_odlacz();
     if (g_shmid != -1) {
         if (shmctl(g_shmid, IPC_RMID, nullptr) == -1) blad_ostrzezenie("shmctl IPC_RMID");
         g_shmid = -1;
