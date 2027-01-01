@@ -26,3 +26,6 @@ void sem_P(int nr);
 
 // V: zwalnia semafor nr (zwiększa o 1).
 void sem_V(int nr);
+
+// Czeka, aż tyle serwerów (ile) zgłosi gotowość; po 10 s kończy program błędem.
+void sem_czekaj_gotowych(int ile);

@@ -2,6 +2,7 @@
 #include "bledy.h"
 #include <cerrno>
 #include <cstdio>
+#include <ctime>
 #include <sys/ipc.h>
 #include <sys/msg.h>
 #include <sys/sem.h>
@@ -159,4 +160,26 @@ void sem_P(int nr) {
 // Zwalnia semafor i budzi czekający proces.
 void sem_V(int nr) {
     sem_operacja(nr, +1, "semop V");
+}
+
+// Bariera startowa: jedną operacją odejmuje ile od SEM_GOTOWI, więc czeka na wszystkie zgłoszenia naraz.
+// Limit czasu jest po to, żeby serwer, który nie wystartował, nie zawiesił programu na zawsze.
+void sem_czekaj_gotowych(int ile) {
+    struct sembuf op;
+    op.sem_num = SEM_GOTOWI;
+    op.sem_op = -ile;
+    op.sem_flg = 0;
+
+    struct timespec limit;
+    limit.tv_sec = 10;
+    limit.tv_nsec = 0;
+
+    while (semtimedop(g_semid, &op, 1, &limit) == -1) {
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN) {  // minął limit czasu
+            fprintf(stderr, "Nie wszystkie serwery zgłosiły gotowość w ciągu 10 s\n");
+            errno = EAGAIN;  // fprintf może zmienić errno
+        }
+        blad_krytyczny("semtimedop");
+    }
 }
