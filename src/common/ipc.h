@@ -1,4 +1,4 @@
-// Tworzenie, dołączanie, odłączanie i usuwanie struktur IPC.
+// Tworzenie, dołączanie, odłączanie i usuwanie struktur IPC oraz operacje na semaforach.
 #pragma once
 
 #include "wspolne.h"
@@ -20,3 +20,9 @@ void ipc_odlacz();
 
 // Usuwa pamięć dzieloną, semafory i kolejki (tylko program startowy); można ją wywołać kilka razy.
 void ipc_usun();
+
+// P: zajmuje semafor nr (zmniejsza o 1); gdy ma wartość 0, czeka w jądrze.
+void sem_P(int nr);
+
+// V: zwalnia semafor nr (zwiększa o 1).
+void sem_V(int nr);

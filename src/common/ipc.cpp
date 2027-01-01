@@ -136,3 +136,27 @@ void ipc_usun() {
         g_q_odpowiedzi = -1;
     }
 }
+
+// Wykonuje jedną operację na semaforze nr; po przerwaniu sygnałem (EINTR) ponawia.
+static void sem_operacja(int nr, int zmiana, const char* gdzie) {
+    struct sembuf op;
+    op.sem_num = nr;
+    op.sem_op = zmiana;
+    // Mutexy mają SEM_UNDO, żeby zabity proces nie zostawił zajętego mutexa.
+    // SEM_GOTOWI go nie ma, bo koniec procesu cofnąłby zgłoszenie gotowości.
+    op.sem_flg = (nr == SEM_SHM || nr == SEM_LOG) ? SEM_UNDO : 0;
+
+    while (semop(g_semid, &op, 1) == -1) {
+        if (errno != EINTR) blad_krytyczny(gdzie);
+    }
+}
+
+// Zajmuje semafor albo czeka, aż będzie wolny.
+void sem_P(int nr) {
+    sem_operacja(nr, -1, "semop P");
+}
+
+// Zwalnia semafor i budzi czekający proces.
+void sem_V(int nr) {
+    sem_operacja(nr, +1, "semop V");
+}
