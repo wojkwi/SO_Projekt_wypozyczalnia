@@ -9,7 +9,7 @@ add_compile_options(-Wall -Wextra)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 # Wspólny kod wszystkich programów
-add_library(wspolne STATIC src/common/bledy.cpp src/common/ipc.cpp)
+add_library(wspolne STATIC src/common/bledy.cpp src/common/ipc.cpp src/common/czas.cpp)
 target_include_directories(wspolne PUBLIC include src/common)
 
 # Każda rola to osobny program
