@@ -14,3 +14,7 @@ void format_czas(int minuta, char buf[ROZMIAR_CZASU]);
 
 // Usypia proces na podaną liczbę sekund symulacji.
 void czekaj_s(long sekundy);
+
+// Jak czekaj_s, ale sygnał 3 (SIGRTMIN) kończy czekanie wcześniej.
+// true = przyszedł sygnał, false = minął czas. SIGRTMIN musi być wcześniej zablokowany.
+bool czekaj_do_sygnalu3(long sekundy);

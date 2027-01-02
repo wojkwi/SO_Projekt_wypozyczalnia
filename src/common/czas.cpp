@@ -1,6 +1,7 @@
 #include "czas.h"
 
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <ctime>
 #include "bledy.h"
@@ -25,14 +26,38 @@ void format_czas(int minuta, char buf[ROZMIAR_CZASU]) {
     snprintf(buf, ROZMIAR_CZASU, "D%d %02d:%02d", doba, godzina, minuty);
 }
 
-void czekaj_s(long sekundy) {
+// Przelicza sekundy symulacji na rzeczywiste nanosekundy.
+static long na_ns(long sekundy) {
     // Godzina symulacji (3600 s) trwa ms_na_godzine; najpierw mnożymy, potem dzielimy
-    long ns = sekundy * g_shm->ms_na_godzine * 1000000L / 3600;
+    return sekundy * g_shm->ms_na_godzine * 1000000L / 3600;
+}
+
+void czekaj_s(long sekundy) {
+    long ns = na_ns(sekundy);
     timespec ile;
     ile.tv_sec = ns / 1000000000L;
     ile.tv_nsec = ns % 1000000000L;
     // Po przerwaniu sygnałem nanosleep wpisuje do ile pozostały czas, więc dosypiamy resztę
     while (nanosleep(&ile, &ile) == -1) {
         if (errno != EINTR) blad_krytyczny("nanosleep");
+    }
+}
+
+bool czekaj_do_sygnalu3(long sekundy) {
+    sigset_t zbior;  // czekamy tylko na SIGRTMIN
+    if (sigemptyset(&zbior) == -1 || sigaddset(&zbior, SIGRTMIN) == -1) blad_krytyczny("sigaddset");
+
+    // sigtimedwait nie podaje pozostałego czasu, więc zapamiętujemy, kiedy skończyć
+    long koniec = teraz_ns() + na_ns(sekundy);
+    while (true) {
+        long ns = koniec - teraz_ns();
+        if (ns < 0) ns = 0;
+        timespec ile;
+        ile.tv_sec = ns / 1000000000L;
+        ile.tv_nsec = ns % 1000000000L;
+        if (sigtimedwait(&zbior, nullptr, &ile) != -1) return true;
+        if (errno == EAGAIN) return false;  // minął czas
+        if (errno != EINTR) blad_krytyczny("sigtimedwait");
+        // EINTR: przerwał inny sygnał, czekamy dalej
     }
 }
