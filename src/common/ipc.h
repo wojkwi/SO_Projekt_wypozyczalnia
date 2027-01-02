@@ -35,3 +35,9 @@ void wyslij_zadanie(const Zadanie& z);
 
 // Czeka na żądanie dla adresata mtype; 0 = odebrano, -1 = przerwał sygnał.
 int odbierz_zadanie(long mtype, Zadanie& z);
+
+// Wysyła odpowiedź do klienta, którego PID jest w polu mtype.
+void wyslij_odpowiedz(const Odpowiedz& o);
+
+// Czeka na odpowiedź dla klienta o podanym PID.
+void odbierz_odpowiedz(pid_t pid, Odpowiedz& o);
