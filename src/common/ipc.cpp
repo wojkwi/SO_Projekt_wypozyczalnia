@@ -14,6 +14,9 @@ int g_semid = -1;
 int g_q_zadania = -1;
 int g_q_odpowiedzi = -1;
 
+// Rozmiar treści żądania; msgsnd i msgrcv nie wliczają pola mtype
+const size_t ROZMIAR_ZADANIA = sizeof(Zadanie) - sizeof(long);
+
 // Argument semctl(); w Linuksie trzeba go zdefiniować samemu
 union semun {
     int val;
@@ -182,4 +185,21 @@ void sem_czekaj_gotowych(int ile) {
         }
         blad_krytyczny("semtimedop");
     }
+}
+
+// Wysyła żądanie; gdy kolejka jest pełna, czeka, a po przerwaniu sygnałem ponawia.
+void wyslij_zadanie(const Zadanie& z) {
+    while (msgsnd(g_q_zadania, &z, ROZMIAR_ZADANIA, 0) == -1) {
+        if (errno != EINTR) blad_krytyczny("msgsnd");
+    }
+}
+
+// Odbiera jedno żądanie dla adresata mtype; gdy go nie ma, czeka w jądrze.
+// Po EINTR nie ponawia, bo serwer ma najpierw sprawdzić flagę sygnału.
+int odbierz_zadanie(long mtype, Zadanie& z) {
+    if (msgrcv(g_q_zadania, &z, ROZMIAR_ZADANIA, mtype, 0) == -1) {
+        if (errno == EINTR) return -1;
+        blad_krytyczny("msgrcv");
+    }
+    return 0;
 }

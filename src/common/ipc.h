@@ -1,4 +1,4 @@
-// Tworzenie, dołączanie, odłączanie i usuwanie struktur IPC oraz operacje na semaforach.
+// Tworzenie, dołączanie, odłączanie i usuwanie struktur IPC, operacje na semaforach i komunikaty.
 #pragma once
 
 #include "wspolne.h"
@@ -29,3 +29,9 @@ void sem_V(int nr);
 
 // Czeka, aż tyle serwerów (ile) zgłosi gotowość; po 10 s kończy program błędem.
 void sem_czekaj_gotowych(int ile);
+
+// Wysyła żądanie do adresata z pola mtype.
+void wyslij_zadanie(const Zadanie& z);
+
+// Czeka na żądanie dla adresata mtype; 0 = odebrano, -1 = przerwał sygnał.
+int odbierz_zadanie(long mtype, Zadanie& z);
