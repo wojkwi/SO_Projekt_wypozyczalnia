@@ -1,5 +1,6 @@
 #include "czas.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <ctime>
 #include "bledy.h"
@@ -22,4 +23,16 @@ void format_czas(int minuta, char buf[ROZMIAR_CZASU]) {
     int godzina = minuta / 60 % 24;
     int minuty = minuta % 60;
     snprintf(buf, ROZMIAR_CZASU, "D%d %02d:%02d", doba, godzina, minuty);
+}
+
+void czekaj_s(long sekundy) {
+    // Godzina symulacji (3600 s) trwa ms_na_godzine; najpierw mnożymy, potem dzielimy
+    long ns = sekundy * g_shm->ms_na_godzine * 1000000L / 3600;
+    timespec ile;
+    ile.tv_sec = ns / 1000000000L;
+    ile.tv_nsec = ns % 1000000000L;
+    // Po przerwaniu sygnałem nanosleep wpisuje do ile pozostały czas, więc dosypiamy resztę
+    while (nanosleep(&ile, &ile) == -1) {
+        if (errno != EINTR) blad_krytyczny("nanosleep");
+    }
 }

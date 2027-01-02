@@ -11,3 +11,6 @@ int teraz_min();
 
 // Zapisuje do buf dobę i godzinę, np. "D2 07:45".
 void format_czas(int minuta, char buf[ROZMIAR_CZASU]);
+
+// Usypia proces na podaną liczbę sekund symulacji.
+void czekaj_s(long sekundy);
