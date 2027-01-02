@@ -12,7 +12,7 @@ Autor: Wojciech Kwinta (158187) · Systemy Operacyjne, PK WIiM, 2026/27
 - Wzajemne wykluczanie i bariera startowa → **semafory** System V. Żadnego aktywnego czekania: proces czeka zawsze w `semop()`, `msgrcv()`, `waitpid()`, `read()`, `sigwait()`, `sigtimedwait()` albo `nanosleep()`.
 - Polecenia kierownika → **sygnały**.
 - Tworzenie i sprzątanie procesów oraz IPC → osobny **program startowy**, który nie prowadzi symulacji.
-- Symulujemy **jedną dobę** (00:00–24:00 czasu symulacji); najem trwa maks. 24 h, rezerwacja maks. 23 h.
+- Symulacja trwa, **aż obsłużymy wszystkich `-n` klientów** (do 1 000 000), a jednocześnie działa ich najwyżej `-m`. Przy małym `-n` wystarcza około doby czasu symulacji, przy dużym mija ich wiele. Najem trwa maks. 24 h, rezerwacja maks. 23 h.
 - Wszystkie struktury IPC mają prawa **0600** i są usuwane na końcu przez program startowy (`IPC_RMID`).
 
 ## 2. Programy i drzewo procesów
@@ -59,7 +59,7 @@ enum Stan   { WOLNE, ZAREZERWOWANE, WYPOZYCZONE, SPRZATANIE, USZKODZONE };
 struct Auto {
     int id; Klasa klasa; int punkt;   // punkt, w którym auto stoi (1–5 = W1–W5)
     Stan stan; pid_t klient;          // kto zarezerwował/wypożyczył
-    int gotowe_od_min;                // dla SPRZATANIE: minuta symulacji, od której auto znów jest wolne
+    int gotowe_od_min;                // dla SPRZATANIE i USZKODZONE: minuta symulacji, od której auto znów jest wolne
 };
 
 struct Wypozyczalnia {
@@ -85,7 +85,8 @@ struct Wypozyczalnia {
 
 - Całą strukturę chroni **jeden mutex `SEM_SHM`** → nie ma kolejności blokowania, więc nie ma zakleszczenia między semaforami.
 - **Sprzątanie bez osobnego procesu:** po zwrocie auto dostaje `SPRZATANIE` i `gotowe_od_min = teraz + losowo(15–60 min)`. Przy szukaniu wolnego auta `SPRZATANIE` z minionym czasem traktujemy jak `WOLNE`. Nic nie trzeba „budzić”, więc zero aktywnego czekania.
-- Auto `USZKODZONE` nie wraca już do puli (symulujemy jedną dobę = „w danym dniu”).
+- Auto `USZKODZONE` nie wraca do puli „w danym dniu”: dostaje `gotowe_od_min` = najbliższa północ i dopiero od niej traktujemy je jak `WOLNE` (ten sam mechanizm co sprzątanie). Bez tego przy dużej liczbie klientów po kilkunastu dobach nie byłoby czego wypożyczać.
+- **PID-y się powtarzają:** system ma ich ograniczoną liczbę (`/proc/sys/kernel/pid_max`, często 32768), a klientów może być więcej. Dlatego przy zwolnieniu auta zerujemy `klient`, a w logu klienta rozpoznajemy po numerze (`argv[2]`), nie po PID.
 
 ## 4. Kolejki komunikatów (`msgget`, 0600)
 
@@ -114,7 +115,7 @@ struct Odpowiedz {               // obsługa -> klient
 };
 ```
 
-**Dlaczego dwie kolejki?** Gdyby żądania i odpowiedzi szły jedną kolejką, a kolejka zapełniła się żądaniami, serwery nie mogłyby odpowiedzieć → zakleszczenie. Przy dwóch kolejkach klient zawsze od razu odbiera swoją odpowiedź, więc `Q_ODPOWIEDZI` się opróżnia. Klient ma naraz najwyżej jedno żądanie, a klientów jest maks. 200, więc wszystkie żądania mieszczą się w `Q_ZADANIA`.
+**Dlaczego dwie kolejki?** Gdyby żądania i odpowiedzi szły jedną kolejką, a kolejka zapełniła się żądaniami, serwery nie mogłyby odpowiedzieć → zakleszczenie. Przy dwóch kolejkach klient zawsze od razu odbiera swoją odpowiedź, więc `Q_ODPOWIEDZI` się opróżnia. Klient ma naraz najwyżej jedno żądanie, a jednocześnie działa ich maks. 200, więc wszystkie żądania mieszczą się w `Q_ZADANIA`.
 
 **Zasada:** każde żądanie klienta (także `ANULUJ`) ma dokładnie jedną odpowiedź i klient zawsze ją odbiera, zanim zrobi cokolwiek innego. Kolejki są więc puste na końcu.
 
@@ -161,14 +162,14 @@ Polecenia kierownika (stdin): `1 <nr 1-5>`, `2`, `3`. Błędne polecenie → kom
 
 ## 7. Czas symulacji
 
-- Parametr `-t <ms>` = ile milisekund rzeczywistych trwa **1 godzina symulacji** (domyślnie 1000 ms → doba ≈ 24 s).
+- Parametr `-t <ms>` = ile milisekund rzeczywistych trwa **1 godzina symulacji** (domyślnie 1000 ms → doba ≈ 24 s). Przy dużym `-n` używamy `-t 50`.
 - Liczymy na `int64_t` w nanosekundach i **najpierw mnożymy, potem dzielimy** (`ms_na_godzine/60` dla `-t 50` dałoby 0).
 - `czas.cpp`:
-  - `teraz_min()` = `(teraz_ns − start_ns) · 60 / (ms_na_godzine · 1 000 000)` → minuta doby,
+  - `teraz_min()` = `(teraz_ns − start_ns) · 60 / (ms_na_godzine · 1 000 000)` → minuta od początku symulacji (rośnie dalej po północy),
   - `czekaj_s(s)` = `nanosleep()` na `s · ms_na_godzine · 1 000 000 / 3600` ns (s = sekundy symulacji); po `EINTR` dosypia resztę,
   - `czekaj_do_sygnalu3(s)` = to samo przez `sigtimedwait()`; zwraca `true`, gdy przyszedł sygnał 3, `false`, gdy minął czas (`EAGAIN`),
-  - `format_czas()` → `"HH:MM"` do logów.
-- Koniec doby: generator nie tworzy klientów po 24:00, a jazda trwa `min(godziny·3600, sekundy do 24:00)`, żeby auta wróciły do końca doby. Klient płaci za zamówione godziny.
+  - `format_czas()` → `"D2 07:45"` (doba i godzina) do logów.
+- Północ niczego nie kończy. Gdyby generator stawał o 24:00, przy `-m 200` zdążyłoby przyjść tylko kilka tysięcy klientów, bo każdy zajmuje miejsce w limicie przez czas dojazdu i jazdy.
 
 ## 8. Przebieg – pseudokody
 
@@ -222,7 +223,7 @@ pętla: msgrcv(Q_ZADANIA, mtype = n)      // śpi w jądrze, gdy brak klientów
           inaczej wolne auto klasy ≥ żądanej, mieszczące grupę (A:4, B–SUV:5, VAN:9) → wydaj, klasa_ceny = wydana
                   (kierowcy < 25 lat pomijamy klasę D, także przy zamianie na wyższą)
           brak → szukaj w innym otwartym punkcie, zarezerwuj → PROPOZYCJA(punkt, auto); nigdzie → BRAK
-          przy każdej odmowie: zwolnij rezerwację tego klienta (inaczej auto stałoby do końca doby)
+          przy każdej odmowie: zwolnij rezerwację tego klienta (inaczej auto stałoby do końca symulacji)
         V(SEM_SHM); log protokołu wydania; odpowiedz
     ZWROC:
         P(SEM_SHM)
@@ -256,12 +257,14 @@ pętla: msgrcv(Q_ZADANIA, mtype = 7);  KONIEC → break
 ### Generator
 ```
 utworzeni = działający = 0
-dopóki utworzeni < N i doba trwa i !zwrot_wszystkich:
-    czekaj_do_sygnalu3(los(0 .. 2·86400/N) sekund symulacji, najwyżej do 24:00)  → true: przerwij pętlę
+dopóki utworzeni < N i !zwrot_wszystkich:
+    czekaj_do_sygnalu3(los(0 .. 2·86400/N) sekund symulacji)   → true: przerwij pętlę
     dopóki waitpid(-1, WNOHANG) > 0: działający--              // zbieranie zombie
     jeśli działający == max_klientow: waitpid(-1); działający-- // limit procesów – śpi do końca klienta
-    jeśli doba minęła lub zwrot_wszystkich: przerwij pętlę      // mogło się zmienić w czasie snu
+    jeśli zwrot_wszystkich: przerwij pętlę                     // mogło się zmienić w czasie snu
     fork(); w dziecku execl("./klient", punkt=los(1..5), nr); działający++; utworzeni++
+    fork() == -1 i EAGAIN, a działający > 0: waitpid(-1); działający--; ponów fork()
+                                                               // chwilowy brak procesów nie przerywa symulacji
 na końcu: while (wait(NULL) > 0)                               // czekaj na wszystkich klientów
 ```
 
@@ -278,7 +281,7 @@ WYPOZYCZ w punkcie p (maks. 2 próby):
     PROPOZYCJA(q) → 50% zgoda: idź do q; 50%: ANULUJ i odejdź
                     (druga PROPOZYCJA z rzędu → też ANULUJ, inaczej auto zostałoby zarezerwowane)
     ODMOWA_WYMOGI / BRAK / KONIEC_NAJMU → odejdź
-OK → ZAPLAC w kasie → jazda: czekaj_do_sygnalu3(min(godziny·3600, do 24:00))   // sygnał 3 skraca jazdę
+OK → ZAPLAC w kasie → jazda: czekaj_do_sygnalu3(godziny·3600)   // sygnał 3 skraca jazdę
 powtarzaj: GDZIE_ZWROT → punkt r → ZWROC w r, dopóki odpowiedź to ZAMKNIETE   // punkt mógł się zamknąć po drodze
 ROZLICZ w kasie; exit(0)
 ```
@@ -289,7 +292,7 @@ Uruchomienie: `./wypozyczalnia [-n klienci] [-m max_rownoczesnie] [-t ms_na_godz
 
 | Opcja | Znaczenie | Domyślnie | Dozwolone |
 |---|---|---|---|
-| `-n` | liczba klientów w ciągu doby | 200 | 1 – 10000 |
+| `-n` | łączna liczba klientów | 200 | 1 – 1000000 |
 | `-m` | maks. liczba jednocześnie działających klientów | 50 | 1 – min(200, wolne procesy użytkownika − 9) |
 | `-t` | ms rzeczywiste na 1 h symulacji | 1000 | 50 – 60000 |
 | `-k` | limity aut w klasach A,B,C,D,SUV,VAN | 15,15,10,10,8,4 | każda 0 – 25 (5 punktów × maks. 5) |
@@ -311,7 +314,7 @@ void blad_ostrzezenie(const char* gdzie); // perror(gdzie) + wpis do logu, progr
 ## 11. Logi i terminal (`log.cpp`)
 
 - Jeden plik `symulacja.log`: program startowy tworzy go `open(O_CREAT|O_TRUNC|O_WRONLY, 0600)`, pozostali otwierają `O_WRONLY|O_APPEND`; zapis `write()`, na końcu `close()`.
-- Format linii: `[07:45] [PRACOWNIK W2 pid=1234] Wydano auto #17 (C, zamiast B) klientowi 1301`.
+- Format linii: `[D1 07:45] [PRACOWNIK W2 pid=1234] Wydano auto #17 (C, zamiast B) klientowi 1301`.
 - Ta sama linia na terminal **w kolorze roli** (ANSI): program startowy – pogrubiony, kierownik – czerwony, rezerwacja – niebieski, kasa – żółty, pracownik – zielony, generator – fioletowy, klient – domyślny. Zapis pod `SEM_LOG`, więc linie się nie mieszają (element wyróżniający).
 
 ## 12. Moduły (pliki)
@@ -333,20 +336,23 @@ Wszystkie programy budują się do jednego katalogu, bo `execl("./klient", …)`
 
 ## 13. Testy
 
-Wytyczne (pkt 5.3b) wymagają minimum 4 testów, a temat 15 nie narzuca własnych. Mamy 6, każdy sprawdza **jedną** rzecz.
+Wytyczne (pkt 5.3b) wymagają minimum 4 testów, a temat 15 nie narzuca własnych. Mamy 7, każdy sprawdza **jedną** rzecz.
 
 | # | Co sprawdza | Jak | Oczekiwany wynik |
 |---|---|---|---|
-| T1 | Limit procesów pod obciążeniem | `./wypozyczalnia -n 5000 -m 100 -t 500`; skrypt co 0,1 s liczy `pgrep -xc klient` | nigdy > 100, brak błędów `fork` |
+| T1 | Limit procesów pod obciążeniem | `./wypozyczalnia -n 20000 -m 100 -t 50`; skrypt co 0,1 s liczy `pgrep -xc klient` | nigdy > 100, brak błędów `fork` |
 | T2 | Brak zakleszczenia przy minimalnej flocie | `./wypozyczalnia -k 1,1,1,1,1,1 -n 500` | program kończy się sam, każdy klient kończy (auto, przekierowanie albo odmowa) |
 | T3 | Sygnał 1 – zamknięcie punktu | `(sleep 5; echo "1 2") \| ./wypozyczalnia` | po wpisie „W2 zamknięty” brak wydań i zwrotów w W2, klienci skierowani do innego punktu |
 | T4 | Sygnał 2 – wyłączenie rezerwacji | `(sleep 5; echo 2) \| ./wypozyczalnia` | po wpisie „rezerwacje wyłączone” brak nowych rezerwacji, klienci wynajmują w punkcie |
-| T5 | Sygnał 3 – zwrot wszystkich aut | `(sleep 10; echo 3) \| ./wypozyczalnia` | brak nowych wydań, wszystkie auta szybko zwrócone, koniec przed 24:00 |
+| T5 | Sygnał 3 – zwrot wszystkich aut | `(sleep 10; echo 3) \| ./wypozyczalnia` | brak nowych wydań, wszystkie auta szybko zwrócone, koniec, zanim przyjdzie wszystkich 200 klientów |
 | T6 | Sprzątanie po Ctrl+C | `kill -INT <pid wypozyczalnia>` w trakcie | program kończy się sam, `ipcs -m -s -q` bez naszych struktur, `ps` bez naszych procesów |
+| T7 | Duża liczba klientów | `./wypozyczalnia -n 100000 -m 200 -t 50 > /dev/null` | program kończy się sam, obsłużeni + odmowy + rezygnacje = 100000, niezmienniki OK |
 
 **Niezmienniki** (program startowy sprawdza je na końcu każdego uruchomienia i wypisuje OK/BŁĄD):
 - liczba aut w każdej klasie = początkowa i ≤ K,
 - 0 aut `WYPOZYCZONE` i 0 `ZAREZERWOWANE`,
 - suma zablokowanych kaucji = 0 (każdy, kto zapłacił, został rozliczony).
+
+Każdy klient zwiększa na końcu dokładnie jeden licznik: `obsluzeni`, `odmowy_wymogi` albo `rezygnacje` (także wtedy, gdy nie było auta albo trwa zwrot wszystkich). Dzięki temu T7 wykryje, że ktoś zginął po drodze. W T1, T2 i T7 terminal kierujemy do `/dev/null`, bo wolny terminal spowalniałby wszystkich czekających na `SEM_LOG`.
 
 Dodatkowo `wydaj()` w `flota.cpp` sprawdza, czy auto nie jest już wypożyczone, i zgłasza błąd – to wykryłoby wydanie jednego auta dwóm klientom.
